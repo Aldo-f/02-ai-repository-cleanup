@@ -91,8 +91,12 @@ PROMPT
   fi
 }
 
-# 3. Process each repository one‑by‑one
-while IFS=$'\t' read -r platform repo_name repo_ssh; do
+max_repos=${1:-3}
+if [[ "$max_repos" -lt 1 ]]; then
+  max_repos=3
+fi
+
+
   # Skip repositories already marked for archiving
   if [[ "$repo_name" == *".archive" ]]; then
     echo "⏭️  Skipping $repo_name (already archived)"
@@ -101,11 +105,10 @@ while IFS=$'\t' read -r platform repo_name repo_ssh; do
 
   echo -e "\n=== [$platform] $repo_name ==="
 
-  # 6.1 Determine the target directory (preserve org/group hierarchy)
+
+  # Determine the target directory (preserve org/group hierarchy)
   target_dir="${BASE_DIR}/${platform}s/${repo_name}"
   mkdir -p "$(dirname "$target_dir")"
-
-  # 6.2 If the repo already exists locally, ask what to do (skip if -y flag)
   if [[ -d "$target_dir/.git" ]]; then
     if [[ "$FORCE_YES" == "true" ]]; then
       echo "🔧 -y flag detected: using existing clone (no re‑clone)"
@@ -132,6 +135,7 @@ while IFS=$'\t' read -r platform repo_name repo_ssh; do
   else
     timeout 600 git clone "$repo_ssh" "$target_dir" 2>/dev/null || timeout 300 git clone "$repo_ssh" "$target_dir" 2>/dev/null || echo "❌ Clone failed for $repo_name (timeout/network) – logging issue" || true
   fi
+
 
   if [[ ! -d "$target_dir/.git" ]]; then
     echo "❌ Skipping $repo_name — clone did not complete at $target_dir"
@@ -307,8 +311,12 @@ EOF
   fi
 
   # Return to the base directory for the next iteration
-  cd "$BASE_DIR"
-done < "${BASE_DIR}/repos.tsv"
+  # Increment processed count and stop after $max_repos repos
+  processed_count=$((processed_count + 1))
+  if [[ $processed_count -ge $max_repos ]]; then
+    echo "🔚 Reached limit of $max_repos repositories – stopping."
+    break
+  fi
 
 # 7. Final summary
 echo -e "\n🎉 Processed $total repositories."
